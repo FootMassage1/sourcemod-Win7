@@ -5,6 +5,7 @@
                               drop-in Windows 7 equivalent (in place, DLLs under DIR).
   win7_imports.py check DIR   Fail (exit 1) if any DLL/EXE under DIR still imports
                               something Windows 7 does not have.
+  win7_imports.py inventory DIR   List every file and every distinct import (for manual review).
 
 Why a patch step exists: the MSVC STL linked into every binary calls
 GetSystemTimePreciseAsFileTime (Windows 8+). GetSystemTimeAsFileTime has the exact same
@@ -178,12 +179,30 @@ def cmd_check(root):
     return 0
 
 
+def cmd_inventory(root):
+    """Print every file and every distinct module!function imported (for manual review)."""
+    files = list(iter_binaries(root))
+    print(f"{len(files)} file(s):")
+    table = {}
+    for path in files:
+        rel = os.path.relpath(path, root)
+        pe = load(path)
+        print(f"  {rel} ({hex(pe.FILE_HEADER.Machine)})")
+        for module, name, _ in iter_imports(pe):
+            table.setdefault((module, name or "?"), set()).add(rel)
+        pe.close()
+    print(f"{len(table)} distinct import(s): module!function <number of files>")
+    for (module, name), fs in sorted(table.items()):
+        print(f"{module}!{name} {len(fs)}")
+    return 0 if files else 1
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["patch", "check"])
+    ap.add_argument("command", choices=["patch", "check", "inventory"])
     ap.add_argument("directory")
     args = ap.parse_args()
-    return (cmd_patch if args.command == "patch" else cmd_check)(args.directory)
+    return {"patch": cmd_patch, "check": cmd_check, "inventory": cmd_inventory}[args.command](args.directory)
 
 
 if __name__ == "__main__":

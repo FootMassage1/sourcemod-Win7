@@ -73,6 +73,12 @@ jobs:
         shell: bash
         run: python sourcemod/win7/win7_imports.py check sourcemod/build/package/addons 2>&1 | tee "$GITHUB_WORKSPACE/logs/import-check.log"
 
+      - name: Import inventory (for review)
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: python sourcemod/win7/win7_imports.py inventory sourcemod/build/package/addons 2>&1 | tee "$GITHUB_WORKSPACE/logs/inventory.log"
+
       - name: Upload build (only if the import check passed)
         uses: actions/upload-artifact@v4
         with:
