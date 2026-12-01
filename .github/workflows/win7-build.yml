@@ -1,0 +1,108 @@
+name: Win7 build
+
+# Builds a Windows 7 compatible 32-bit SourceMod and fails if any binary still imports
+# something Windows 7 does not have. Needs no secrets. Runs on every push to a win7-* branch.
+on:
+  push:
+    branches: ['win7-**']
+  workflow_dispatch:
+    inputs:
+      sdks:
+        description: 'hl2sdk list to build, comma separated (css = Counter-Strike: Source)'
+        default: 'css'
+
+permissions:
+  contents: read
+
+env:
+  MYSQL_VERSION: '5.5'
+  MMSOURCE_VERSION: '1.12'
+  SDKS: ${{ inputs.sdks || 'css' }}
+
+jobs:
+  build:
+    name: windows x86 (Win7)
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Checkout SourceMod
+        uses: actions/checkout@v4
+        with:
+          path: sourcemod
+          fetch-depth: 0   # the build number comes from the commit count
+          submodules: recursive
+
+      - name: Install dependencies (Metamod headers, HL2SDK, MySQL, ambuild)
+        shell: bash
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/logs" "$GITHUB_WORKSPACE/dependencies/sourcemod"
+          cd "$GITHUB_WORKSPACE/dependencies"
+          ../sourcemod/tools/checkout-deps.sh -s "$SDKS" 2>&1 | tee "$GITHUB_WORKSPACE/logs/deps.log"
+
+      - name: Apply Win7 patch to SafetyHook
+        shell: bash
+        run: |
+          cd sourcemod/public/safetyhook
+          git apply --verbose ../../win7/patches/safetyhook-win7.patch
+
+      - name: Build
+        shell: bash
+        run: |
+          DEPS="$GITHUB_WORKSPACE/dependencies"
+          mkdir -p sourcemod/build
+          cd sourcemod/build
+          python3 ../configure.py \
+            --enable-optimize \
+            --no-color \
+            --sdks="$SDKS" \
+            --targets=x86 \
+            "--mms-path=$DEPS/mmsource-$MMSOURCE_VERSION" \
+            "--hl2sdk-root=$DEPS" \
+            "--mysql-path=$DEPS/mysql-$MYSQL_VERSION" 2>&1 | tee "$GITHUB_WORKSPACE/logs/configure.log"
+          ambuild 2>&1 | tee "$GITHUB_WORKSPACE/logs/build.log"
+
+      - name: Install pefile
+        shell: bash
+        run: python -m pip install pefile
+
+      - name: Fix Windows 8+ imports (time function)
+        shell: bash
+        run: python sourcemod/win7/win7_imports.py patch sourcemod/build/package/addons
+
+      - name: Win7 import check
+        shell: bash
+        run: python sourcemod/win7/win7_imports.py check sourcemod/build/package/addons 2>&1 | tee "$GITHUB_WORKSPACE/logs/import-check.log"
+
+      - name: Upload build (only if the import check passed)
+        uses: actions/upload-artifact@v4
+        with:
+          name: sourcemod-win7-x86
+          path: sourcemod/build/package
+          retention-days: 30
+
+      - name: Summarize failure
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo '## Build failed'
+            for f in build configure deps import-check; do
+              if [ -f "$GITHUB_WORKSPACE/logs/$f.log" ]; then
+                echo "### last lines of $f.log"
+                echo '```'
+                tail -n 40 "$GITHUB_WORKSPACE/logs/$f.log"
+                echo '```'
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -hE "error C[0-9]+|fatal error|LNK[0-9]+|Traceback|rror:" "$GITHUB_WORKSPACE"/logs/*.log 2>/dev/null \
+            | sort -u | head -10 | while IFS= read -r line; do echo "::error::${line:0:300}"; done || true
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: logs
+          if-no-files-found: ignore
+          retention-days: 14
