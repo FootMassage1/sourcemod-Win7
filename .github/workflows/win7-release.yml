@@ -1,10 +1,11 @@
 name: Win7 release
 
-# Publishes a GitHub release when a tag ending in -Win7 is pushed (for example 1.12.0.7264-Win7).
-# The release contains the build from the CI run named below, so it is exactly the build that was tested.
+# When a release is published on GitHub (tag such as 1.12.0.7264-Win7, target branch win7-1.12.0.7264),
+# this attaches the build from the CI run named below, so the release is exactly the build that was tested,
+# and fills in the release title and notes.
 on:
-  push:
-    tags: ['*-Win7']
+  release:
+    types: [published]
 
 permissions:
   contents: write
@@ -13,9 +14,10 @@ permissions:
 env:
   # "Win7 build" run whose sourcemod-win7-x86 artifact is published (commit 2822d50).
   ARTIFACT_RUN_ID: '46599405105'
+  TAG: ${{ github.event.release.tag_name }}
 
 jobs:
-  release:
+  attach:
     runs-on: ubuntu-latest
     steps:
       - name: Download the tested build
@@ -25,15 +27,15 @@ jobs:
 
       - name: Zip it
         run: |
-          VERSION="${GITHUB_REF_NAME%-Win7}"
+          VERSION="${TAG%-Win7}"
           (cd pkg && zip -r -q "../sourcemod-${VERSION}-win7-x86-css.zip" .)
           ls -la
 
-      - name: Create the release
+      - name: Attach it and fill in the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION="${GITHUB_REF_NAME%-Win7}"
+          VERSION="${TAG%-Win7}"
           cat > notes.md <<EOF
           SourceMod ${VERSION} rebuilt to run natively on Windows 7, without VxKex.
 
@@ -42,7 +44,5 @@ jobs:
           - Tested on Windows 7 with Counter-Strike: Source and Metamod:Source 1.12.0.1231: SourceMod loads, 8 extensions load, admin commands work. Other extensions and games are untested.
           - Built by CI run ${ARTIFACT_RUN_ID} (commit 2822d50).
           EOF
-          sed -i 's/^          //' notes.md
-          gh release create "$GITHUB_REF_NAME" "sourcemod-${VERSION}-win7-x86-css.zip" \
-            --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "SourceMod ${VERSION} (Windows 7)" --notes-file notes.md
+          gh release upload "$TAG" "sourcemod-${VERSION}-win7-x86-css.zip" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "SourceMod ${VERSION} (Windows 7)" --notes-file notes.md

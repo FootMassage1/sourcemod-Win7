@@ -15,7 +15,7 @@ The official 1.12 binaries import two Windows functions that Windows 7 doesn't h
 
 - No SourceMod source files are modified. The SafetyHook patch is applied at build time.
 - `win7/win7_imports.py` also checks every built DLL and fails the build if anything Windows 7 lacks is still imported. It looks for known Windows 8+ functions and `api-ms-*` DLLs; it is not a full comparison against Windows 7.
-- [`.github/workflows/win7-build.yml`](.github/workflows/win7-build.yml) builds the 32-bit Counter-Strike: Source version on GitHub Actions, and [`win7-release.yml`](.github/workflows/win7-release.yml) publishes the release.
+- [`.github/workflows/win7-build.yml`](.github/workflows/win7-build.yml) builds the 32-bit Counter-Strike: Source version on GitHub Actions, and [`win7-release.yml`](.github/workflows/win7-release.yml) attaches the tested build to each release.
 
 ## Status
 
